@@ -47,7 +47,11 @@ export async function getGscSection(range: { from: string; to: string }) {
     last_success_at: string | null; last_complete_date: string | null; error: string;
   }>("SELECT property, source_origin, status, last_success_at, last_complete_date, error FROM gsc_state WHERE id = true");
 
-  const configured = !!(oauth.client_id && oauth.client_secret && oauth.refresh_token && settings.property);
+  const configured = !!(
+    (oauth.client_id && oauth.client_secret && oauth.refresh_token && settings.property) ||
+    state?.source_origin === "manual_export" ||
+    state?.source_origin === "siteops_mirror"
+  );
   if (!configured || !state) {
     return { status: "not_configured", daily: [] };
   }
