@@ -60,7 +60,7 @@ export async function GET(request: Request) {
     gsc = await getGscSection(range);
   } catch (e) {
     console.error("gsc section failed:", e);
-    gsc = { status: "error", daily: [] };
+    gsc = { status: "error", daily: [], debug_error: e instanceof Error ? e.message : String(e) };
   }
 
   const body = {
