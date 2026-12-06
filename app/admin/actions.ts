@@ -19,6 +19,7 @@ import { getArticle, logActivity } from "@/lib/queries";
 import { PLATFORMS } from "@/lib/social";
 import { deleteImage, getImage, putImage } from "@/lib/storage";
 import { assertPublicationApproved, lockPublicationScope, publicationFailure } from "@/lib/publication";
+import { syncGsc } from "@/lib/gsc";
 import { siteOrigin } from "@/lib/seo";
 import { announceArticleOnX } from "@/lib/x";
 
@@ -565,6 +566,68 @@ export async function saveSocialLinks(fd: FormData) {
   });
   await logActivity(me, "عدّل روابط التواصل");
   redirect("/admin/settings?m=saved");
+}
+
+/* ---------- public stats / Search Console ---------- */
+
+export async function savePublicStatsSettings(fd: FormData) {
+  const me = await requireUser(["admin"]);
+  await exec(
+    "INSERT INTO stat_settings (key, value) VALUES ('public_stats', $1::jsonb) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = now()",
+    [JSON.stringify({ enabled: !!fd.get("pub_enabled") })],
+  );
+  await logActivity(me, "عدّل إعدادات إحصائيات النشر العامة");
+  redirect("/admin/settings?m=saved");
+}
+
+export async function saveGscSettings(fd: FormData) {
+  const me = await requireUser(["admin"]);
+  const property = str(fd, "property", 200);
+  if (property && !/^(sc-domain:[a-z0-9.-]+|https?:\/\/[^\s/]+\/?)$/i.test(property)) {
+    redirect("/admin/settings?e=property");
+  }
+  const searchType = ["web", "image", "video", "news", "discover", "googleNews"].includes(str(fd, "search_type", 30))
+    ? str(fd, "search_type", 30)
+    : "web";
+  const value = {
+    public_enabled: !!fd.get("gsc_enabled"),
+    property,
+    search_type: searchType,
+    include_queries: !!fd.get("include_queries"),
+    include_pages: !!fd.get("include_pages"),
+    include_countries: !!fd.get("include_countries"),
+    include_devices: !!fd.get("include_devices"),
+  };
+  await exec(
+    "INSERT INTO stat_settings (key, value) VALUES ('gsc', $1::jsonb) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = now()",
+    [JSON.stringify(value)],
+  );
+  await logActivity(me, "عدّل إعدادات Google Search Console");
+  redirect("/admin/settings?m=saved");
+}
+
+export async function saveGscOAuth(fd: FormData) {
+  const me = await requireUser(["admin"]);
+  const cur = (await one<{ value: { client_id?: string; client_secret?: string; refresh_token?: string } }>(
+    "SELECT value FROM stat_settings WHERE key = 'gsc_oauth'",
+  ))?.value ?? {};
+  const value = {
+    client_id: str(fd, "client_id", 300) || cur.client_id || "",
+    client_secret: str(fd, "client_secret", 300) || cur.client_secret || "",
+    refresh_token: str(fd, "refresh_token", 500) || cur.refresh_token || "",
+  };
+  await exec(
+    "INSERT INTO stat_settings (key, value) VALUES ('gsc_oauth', $1::jsonb) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = now()",
+    [JSON.stringify(value)],
+  );
+  await logActivity(me, "حدّث بيانات اعتماد Google Search Console");
+  redirect("/admin/settings?m=saved");
+}
+
+export async function syncGscNow() {
+  await requireUser(["admin"]);
+  const res = await syncGsc(30);
+  redirect(res.ok ? "/admin/settings?m=gsc_synced" : `/admin/settings?e=${encodeURIComponent(res.error || "gsc_failed")}`);
 }
 
 /* ---------- account ---------- */

@@ -23,6 +23,9 @@ export async function proxy(request: NextRequest) {
   if (request.headers.get("next-router-prefetch") || request.headers.get("purpose") === "prefetch") {
     return NextResponse.next();
   }
+  if (request.nextUrl.pathname === "/publication-stats.json") {
+    return NextResponse.next();
+  }
   const parts = request.nextUrl.pathname.split("/").filter(Boolean);
   try {
     if (await exists(parts)) return NextResponse.next();
@@ -38,6 +41,6 @@ export const config = {
     "/category/:slug",
     "/author/:id",
     "/tag/:id",
-    { source: "/((?!api|admin|search|uploads|_next)[^/.]+)", locale: false },
+    { source: "/((?!api|admin|search|uploads|_next|publication-stats\\.json)[^/]+)", locale: false },
   ],
 };
