@@ -60,15 +60,7 @@ export async function GET(request: Request) {
     gsc = await getGscSection(range);
   } catch (e) {
     console.error("gsc section failed:", e);
-    let dbg = e instanceof Error ? e.message : String(e);
-    try {
-      const { one } = await import("@/lib/db");
-      const me = await one<{ current_user: string }>("SELECT current_user");
-      dbg += ` [db_user=${me?.current_user}]`;
-    } catch (e2) {
-      dbg += ` [db_user_err=${e2 instanceof Error ? e2.message : String(e2)}]`;
-    }
-    gsc = { status: "error", daily: [], debug_error: dbg };
+    gsc = { status: "error", daily: [] };
   }
 
   const body = {

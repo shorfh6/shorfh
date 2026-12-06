@@ -42,3 +42,22 @@ ON CONFLICT (id) DO NOTHING;
 ALTER TABLE stat_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE gsc_daily ENABLE ROW LEVEL SECURITY;
 ALTER TABLE gsc_state ENABLE ROW LEVEL SECURITY;
+
+-- The production app connects as raad_web (member of raad_gate_publisher),
+-- not the table owner — DML grants required like the other app tables.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'raad_gate_publisher') THEN
+    GRANT SELECT, INSERT, UPDATE, DELETE ON stat_settings, gsc_daily, gsc_state TO raad_gate_publisher;
+    -- RLS is enabled above; raad_gate_publisher needs permissive policies like the other app tables.
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'stat_settings' AND policyname = 'raad_server_publisher') THEN
+      EXECUTE $pol$CREATE POLICY raad_server_publisher ON stat_settings FOR ALL TO raad_gate_publisher USING (true) WITH CHECK (true)$pol$;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'gsc_daily' AND policyname = 'raad_server_publisher') THEN
+      EXECUTE $pol$CREATE POLICY raad_server_publisher ON gsc_daily FOR ALL TO raad_gate_publisher USING (true) WITH CHECK (true)$pol$;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'gsc_state' AND policyname = 'raad_server_publisher') THEN
+      EXECUTE $pol$CREATE POLICY raad_server_publisher ON gsc_state FOR ALL TO raad_gate_publisher USING (true) WITH CHECK (true)$pol$;
+    END IF;
+  END IF;
+END $$;
