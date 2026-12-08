@@ -25,11 +25,17 @@ function authorized(raw: string, headers: Headers): boolean {
   const token = process.env.NEWSRSS_TOKEN || "";
   if (!token) return false;
   const stamp = headers.get("x-newsrss-timestamp") || "";
-  if (!/^\d{10}$/.test(stamp) || Math.abs(Date.now() / 1000 - Number(stamp)) > 300) return false;
-  const signature = Buffer.from(headers.get("x-newsrss-signature") || "");
+  const sig = headers.get("x-newsrss-signature") || "";
+  if (!/^\d{10}$/.test(stamp) || Math.abs(Date.now() / 1000 - Number(stamp)) > 300) {
+    console.error("newsrss bad timestamp", { stamp, now: Math.floor(Date.now() / 1000), hasSig: !!sig });
+    return false;
+  }
+  const signature = Buffer.from(sig);
   const digest = createHmac("sha256", signingKey()).update(stamp + ".").update(raw).digest("hex");
   const expected = Buffer.from("sha256=" + digest);
-  return signature.length === expected.length && timingSafeEqual(signature, expected);
+  const ok = signature.length === expected.length && timingSafeEqual(signature, expected);
+  if (!ok) console.error("newsrss bad signature", { sigLen: sig.length, tokenSet: !!process.env.NEWSRSS_TOKEN });
+  return ok;
 }
 
 type Item = {
