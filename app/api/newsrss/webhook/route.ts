@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { ingestNews } from "@/lib/newsrss";
+import { exec } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -87,6 +88,7 @@ export async function POST(request: Request) {
 
   try {
     const saved_ids: string[] = [];
+    const failed_ids: string[] = [];
     for (const a of data.items) {
       const cat0 = a.target_categories?.[0]
         || (typeof a.categories?.[0] === "string" ? a.categories[0] : a.categories?.[0]?.name || "");
@@ -100,11 +102,20 @@ export async function POST(request: Request) {
         source_category: cat0,
         source_name: String(a.source ?? a.source_name ?? a.publisher ?? ""),
       });
-      if (!r.ok) return new Response(null, { status: 503 });
+      if (!r.ok) {
+        failed_ids.push(String(a.id ?? ""));
+        console.error("[newsrss] ingest failed", a.id, r.error);
+        await exec(
+          `INSERT INTO ingest_events (source, external_id, article_id, result, detail) VALUES ('newsrss', $1, NULL, 'failed', $2) ON CONFLICT (source, external_id) DO UPDATE SET result='failed', detail=$2`,
+          [String(a.id ?? ""), r.error],
+        ).catch(() => {});
+        continue;
+      }
       saved_ids.push(String(a.id));
     }
-    return Response.json({ saved_ids });
-  } catch {
+    return Response.json({ saved_ids, failed_ids });
+  } catch (e) {
+    console.error("[newsrss] batch error", (e as Error)?.message);
     return new Response(null, { status: 503 });
   }
 }
