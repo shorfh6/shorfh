@@ -148,20 +148,23 @@ export async function createArticleTool(args: any) {
   return { ok: true, article: await rowOut((await getRow(id))!) };
 }
 
-const TRACKED = ["title", "excerpt", "body", "image", "category_id", "tags", "tag_ids", "source_url", "featured", "exclusive"];
 
 export async function updateArticleTool(args: any) {
   const id = Number(args.id);
   const current = await getRow(id);
   if (!current) return err("notfound", "المقال غير موجود");
+  const trackedChanged = ["title", "excerpt", "body", "image", "category_id", "source_url", "featured", "exclusive"]
+      .some((k) => args[k] !== undefined && String(args[k] ?? "") !== String(current[k] ?? ""))
+    || args.tags !== undefined || args.tag_ids !== undefined;
   try {
     await tx(async (q) => {
       await lockPublicationScope(q);
       const locked = await q.one<any>("SELECT * FROM articles WHERE id=$1 FOR UPDATE", [id]);
       if (!locked) throw new Error("RAAD_ARTICLE_NOT_FOUND");
+      const republish = locked.status === "published" && trackedChanged;
       const sets: string[] = [], vals: any[] = [];
       const p = (v: any) => { vals.push(v); return `$${vals.length}`; };
-      const trackedChanged = TRACKED.some((k) => args[k] !== undefined && String(args[k] ?? "") !== String(locked[k === "category_id" ? "category_id" : k] ?? "") || ["tags", "tag_ids"].includes(k) && args[k] !== undefined);
+      if (republish) sets.push(`status='draft'`);
       if (args.title !== undefined) { if (!String(args.title).trim()) throw new Error("EMPTY_TITLE"); sets.push(`title=${p(String(args.title).slice(0, 300))}`); }
       if (args.excerpt !== undefined) sets.push(`excerpt=${p(String(args.excerpt).slice(0, 500))}`);
       if (args.body !== undefined) sets.push(`body=${p(String(args.body).slice(0, 200000))}`);
@@ -179,17 +182,21 @@ export async function updateArticleTool(args: any) {
         sets.push(`slug=${p(v)}`);
       }
       if (args.seo !== undefined) sets.push(`seo=${p(JSON.stringify(cleanSeo(args.seo)))}::jsonb`);
-      if (args.status !== undefined) {
+      if (args.status !== undefined && !republish) {
         const s = String(args.status);
         if (!["draft", "pending", "rejected"].includes(s)) throw new Error("BAD_STATUS");
         sets.push(`status=${p(s)}`, `reject_reason=''`);
       }
       if (sets.length) await q.exec(`UPDATE articles SET ${sets.join(",")}, updated_at=$${vals.length + 1} WHERE id=$${vals.length + 2}`, [...vals, now(), id]);
       if (args.tags !== undefined || args.tag_ids !== undefined) await syncTags(q, id, args.tag_ids, args.tags);
-      // Editing a published article's snapshot-tracked fields requires a fresh approval for the new version.
-      if (locked.status === "published" && trackedChanged) {
+      // The gate blocks tracked-field edits while status stays 'published';
+      // the site flow is: return to draft → re-approve the new version → republish
+      // (published_at is preserved by the gate via COALESCE).
+      if (republish) {
         await ensureLocalImage(q, id);
         await approveCurrent(q, id);
+        await assertPublicationApproved(q, id, getImage);
+        await q.exec("UPDATE articles SET status='published', published_at=COALESCE(published_at,$1), reject_reason='', updated_at=$1 WHERE id=$2", [now(), id]);
       }
     });
   } catch (e) {
