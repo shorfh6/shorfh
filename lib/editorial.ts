@@ -94,7 +94,7 @@ async function syncTags(q: Q, articleId: number, tagIds: unknown, tagNames: unkn
   for (const t of ids) await q.exec("INSERT INTO article_tags (article_id, tag_id) VALUES ($1,$2) ON CONFLICT DO NOTHING", [articleId, t]);
 }
 
-function cleanSeo(input: any) {
+export function cleanSeo(input: any) {
   if (typeof input !== "object" || !input) return {};
   const out: Record<string, any> = {};
   if (input.title !== undefined) out.title = String(input.title).slice(0, 200);
