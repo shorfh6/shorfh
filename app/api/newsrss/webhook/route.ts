@@ -18,6 +18,7 @@ function rateLimited(ip: string): boolean {
   return h.n > LIMIT;
 }
 
+let lastReason = "";
 const mac = (key: string, text: string) => createHmac("sha256", key).update(text).digest("hex");
 const signingKey = () => mac(process.env.NEWSRSS_TOKEN || "", "NewsRSS webhook v1");
 
@@ -27,14 +28,14 @@ function authorized(raw: string, headers: Headers): boolean {
   const stamp = headers.get("x-newsrss-timestamp") || "";
   const sig = headers.get("x-newsrss-signature") || "";
   if (!/^\d{10}$/.test(stamp) || Math.abs(Date.now() / 1000 - Number(stamp)) > 300) {
-    console.error("newsrss bad timestamp", { stamp, now: Math.floor(Date.now() / 1000), hasSig: !!sig });
+    lastReason = `bad_timestamp stamp=${stamp} now=${Math.floor(Date.now() / 1000)}`;
     return false;
   }
   const signature = Buffer.from(sig);
   const digest = createHmac("sha256", signingKey()).update(stamp + ".").update(raw).digest("hex");
   const expected = Buffer.from("sha256=" + digest);
   const ok = signature.length === expected.length && timingSafeEqual(signature, expected);
-  if (!ok) console.error("newsrss bad signature", { sigLen: sig.length, tokenSet: !!process.env.NEWSRSS_TOKEN });
+  if (!ok) lastReason = `bad_signature siglen=${sig.length} token=${!!process.env.NEWSRSS_TOKEN}`;
   return ok;
 }
 
@@ -51,7 +52,9 @@ export async function POST(request: Request) {
 
   const raw = await request.text();
   if (raw.length > 16 * 1024 * 1024) return new Response(null, { status: 413 });
-  if (!authorized(raw, request.headers)) return new Response(null, { status: 401 });
+  if (!authorized(raw, request.headers)) {
+    return Response.json({ error: "unauthorized", reason: lastReason }, { status: 401 });
+  }
 
   let data: { type?: string; challenge?: string; items?: Item[] };
   try {
