@@ -1,5 +1,6 @@
 import path from "node:path";
 import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { query } from "@/lib/db";
 import { getImage, putImage } from "@/lib/storage";
 import { getRow, publishArticleTool, updateArticleTool, cleanSeo } from "@/lib/editorial";
@@ -95,6 +96,7 @@ export async function autopublishTick(limit = PER_TICK) {
     `SELECT id FROM articles WHERE status='draft' AND external_id IS NOT NULL
      AND coalesce(title,'')<>'' AND coalesce(body,'')<>'' ORDER BY id DESC LIMIT $1`, [limit]);
   const done: string[] = [];
+  const fails: string[] = [];
   for (const { id } of rows) {
     try {
       const a = await getRow(id);
@@ -107,18 +109,22 @@ export async function autopublishTick(limit = PER_TICK) {
       if (!image) {
         image = (await fetchSourceImage(String(a.source_url || ""))) || (await ensureBanner()) || "";
       }
-      if (!title || !body || !image) continue;
+      if (!title || !body || !image) { fails.push(`${id}:incomplete`); continue; }
       const u = await updateArticleTool({
         id, title, excerpt, body, slug, image,
         seo: cleanSeo({ title: title.slice(0, 70), description: excerpt }),
       });
-      if (!(u as any)?.ok) { console.error("[autopub] update fail", id, JSON.stringify(u).slice(0, 160)); continue; }
+      if (!(u as any)?.ok) { fails.push(`${id}:update:${(u as any)?.error}`); console.error("[autopub] update fail", id, JSON.stringify(u).slice(0, 160)); continue; }
       const p = await publishArticleTool({ id });
       if ((p as any)?.ok) done.push(String(id));
-      else console.error("[autopub] publish fail", id, JSON.stringify(p).slice(0, 160));
-    } catch (e) { console.error("[autopub] item fail", id, e); }
+      else { fails.push(`${id}:publish:${(p as any)?.error}`); console.error("[autopub] publish fail", id, JSON.stringify(p).slice(0, 160)); }
+    } catch (e) { fails.push(`${id}:throw`); console.error("[autopub] item fail", id, e); }
   }
   if (done.length) console.log(`[autopub] published ${done.length}: ${done.join(",")}`);
+  await query(
+    "INSERT INTO ingest_events (source, external_id, result, detail) VALUES ('autopub', $1, $2, $3)",
+    [randomUUID(), done.length ? "published" : "idle", JSON.stringify({ done, fails })]
+  ).catch(() => {});
   return done;
 }
 
