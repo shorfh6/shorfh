@@ -52,9 +52,12 @@ async function authorized(raw: string, headers: Headers, token: string): Promise
 
 type Item = {
   id?: string; title?: string; body?: string; text?: string; content?: string;
-  image?: string; source_url?: string; url?: string; published_at?: string;
-  categories?: string[]; target_categories?: string[];
-  source?: string; source_name?: string;
+  content_text?: string; content_html?: string;
+  image?: string; images?: string[]; source_url?: string; url?: string; source_link?: string;
+  published_at?: string;
+  categories?: { name?: string; slug?: string }[] | string[];
+  target_categories?: string[];
+  publisher?: string; source?: string; source_name?: string;
 };
 
 export async function POST(request: Request) {
@@ -85,16 +88,17 @@ export async function POST(request: Request) {
   try {
     const saved_ids: string[] = [];
     for (const a of data.items) {
-      const category = (a.target_categories?.[0] || a.categories?.[0] || "") as string;
+      const cat0 = a.target_categories?.[0]
+        || (typeof a.categories?.[0] === "string" ? a.categories[0] : a.categories?.[0]?.name || "");
       const r = await ingestNews({
         id: String(a.id ?? ""),
         title: String(a.title ?? ""),
-        body: String(a.body ?? a.text ?? a.content ?? ""),
-        image: a.image ? String(a.image) : undefined,
-        source_url: a.source_url ? String(a.source_url) : a.url ? String(a.url) : undefined,
+        body: String(a.body ?? a.text ?? a.content ?? a.content_text ?? a.content_html ?? ""),
+        image: a.image ? String(a.image) : a.images?.[0] ? String(a.images[0]) : undefined,
+        source_url: a.source_url ? String(a.source_url) : a.source_link ? String(a.source_link) : a.url ? String(a.url) : undefined,
         published_at: a.published_at ? String(a.published_at) : undefined,
-        source_category: category,
-        source_name: String(a.source ?? a.source_name ?? ""),
+        source_category: cat0,
+        source_name: String(a.source ?? a.source_name ?? a.publisher ?? ""),
       });
       if (!r.ok) return new Response(null, { status: 503 });
       saved_ids.push(String(a.id));
