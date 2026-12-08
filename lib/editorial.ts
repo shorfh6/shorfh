@@ -194,6 +194,7 @@ export async function updateArticleTool(args: any) {
       // (published_at is preserved by the gate via COALESCE).
       if (republish) {
         await ensureLocalImage(q, id);
+        await assignRandomAuthor(q, id);
         await approveCurrent(q, id);
         await assertPublicationApproved(q, id, getImage);
         await q.exec("UPDATE articles SET status='published', published_at=COALESCE(published_at,$1), reject_reason='', updated_at=$1 WHERE id=$2", [now(), id]);
@@ -254,6 +255,13 @@ async function mcpActor(q: Q) {
     "SELECT id, name FROM users WHERE status='active' ORDER BY CASE role WHEN 'admin' THEN 0 WHEN 'editor' THEN 1 ELSE 2 END, id LIMIT 1");
 }
 
+async function assignRandomAuthor(q: Q, articleId: number) {
+  await q.exec(
+    `UPDATE articles SET author_id=(SELECT id FROM users WHERE role='author' AND status='active' ORDER BY random() LIMIT 1)
+     WHERE id=$1 AND EXISTS(SELECT 1 FROM users WHERE role='author' AND status='active')`,
+    [articleId]);
+}
+
 async function approveCurrent(q: Q, articleId: number) {
   const a = await q.one<{ image: string }>("SELECT image FROM articles WHERE id=$1", [articleId]);
   const sha = a?.image ? await storedImageSha256(a.image) : undefined;
@@ -278,6 +286,7 @@ export async function publishArticleTool(args: any) {
       if (!locked) throw new Error("RAAD_ARTICLE_NOT_FOUND");
       if (locked.status === "published") return;
       await ensureLocalImage(q, id);
+      await assignRandomAuthor(q, id);
       await approveCurrent(q, id);
       await assertPublicationApproved(q, id, getImage);
       await q.exec("UPDATE articles SET status='published', published_at=COALESCE(published_at,$1), reject_reason='', updated_at=$1 WHERE id=$2", [now(), id]);
@@ -327,8 +336,14 @@ export async function addArticleImageTool(args: any) {
   try {
     await tx(async (q) => {
       await lockPublicationScope(q);
-      await q.exec("UPDATE articles SET image=$1, updated_at=$2 WHERE id=$3", [name, now(), id]);
-      if (wasPublished) await approveCurrent(q, id);
+      if (wasPublished) {
+        await q.exec("UPDATE articles SET status='draft', image=$1, updated_at=$2 WHERE id=$3", [name, now(), id]);
+        await approveCurrent(q, id);
+        await assertPublicationApproved(q, id, getImage);
+        await q.exec("UPDATE articles SET status='published', published_at=COALESCE(published_at,$1), updated_at=$1 WHERE id=$2", [now(), id]);
+      } else {
+        await q.exec("UPDATE articles SET image=$1, updated_at=$2 WHERE id=$3", [name, now(), id]);
+      }
     });
   } catch (e) { return fail(e); }
   return { ok: true, image: name, image_url: `/uploads/${name}`, article: await rowOut((await getRow(id))!) };
