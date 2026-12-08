@@ -261,7 +261,7 @@ export async function publishArticleTool(args: any) {
   const a = await getRow(id);
   if (!a) return err("notfound", "المقال غير موجود");
   if (a.status === "published") return { ok: true, article: await rowOut(a), note: "already_published" };
-  if (!a.title?.trim() || !a.body?.trim()) return err("incomplete", "العنوان والمتن مطلوبان قبل النشر");
+  if (!a.title?.trim() || !a.body?.trim() || !a.excerpt?.trim()) return err("incomplete", "النشر يتطلب العنوان والمتن والملخص — بوابة النشر تشترط الملخص للاعتماد");
   if (!a.slug) return err("missing_slug", "المقال يحتاج سلقًا إنجليزيًا وصفيًا قبل النشر — أرسله عبر update_article");
   if (!a.image) return err("image", "النشر يتطلب صورة بارزة — استخدم add_article_image");
   try {
