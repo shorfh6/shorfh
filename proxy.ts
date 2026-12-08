@@ -7,7 +7,7 @@ const infoSlugs = new Set(infoPages.map((p) => p.slug));
 async function exists(parts: string[]): Promise<boolean> {
   const [section, param] = parts;
   const id = Number(param);
-  if (section === "article" && parts.length === 2) return Number.isInteger(id) && !!(await getPublishedArticle(id));
+  if (section === "article" && parts.length === 2) return !!(await getPublishedArticle(param));
   if (section === "category" && parts.length === 2) return !!(await getCategoryBySlug(param));
   if (section === "author" && parts.length === 2) {
     const a = Number.isInteger(id) ? await getAuthor(id) : undefined;

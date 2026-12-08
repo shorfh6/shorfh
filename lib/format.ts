@@ -11,9 +11,9 @@ export const imageUrl = (img: string) => (!img ? "" : /^https?:\/\//.test(img) ?
 
 export const coverStyle = (img: string) => (img ? { backgroundImage: `url("${imageUrl(img)}")` } : undefined);
 
-export function articleImageAlt(article: { title: string; body?: string }) {
+export function articleImageAlt(article: { title: string; body?: string; seo?: { image_alt?: string; title?: string } | null }) {
   const caption = article.body?.split(/\r?\n/).find((line) => /^(?:الصورة بطاقة توضيحية أصلية من شُرفة|الصورة: صورة فوتوغرافية أرشيفية)/.test(line.trim()));
-  return caption?.trim().slice(0, 500) || article.title;
+  return article.seo?.image_alt?.trim() || caption?.trim().slice(0, 500) || article.seo?.title?.trim() || article.title;
 }
 
 export const formatDate = (iso?: string | null) =>

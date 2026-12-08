@@ -22,31 +22,36 @@ import { absoluteUrl } from "@/lib/seo";
 
 type Props = { params: Promise<{ id: string }> };
 
+const articlePath = (a: { id: number; slug?: string | null }) => `/article/${a.slug || a.id}`;
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const a = await getPublishedArticle(Number((await params).id));
+  const a = await getPublishedArticle((await params).id);
   if (!a) notFound();
+  const seo = a.seo ?? {};
+  const path = articlePath(a);
   return {
-    title: a.title,
-    description: a.excerpt,
-    alternates: { canonical: `/article/${a.id}` },
+    title: seo.title || a.title,
+    description: seo.description || a.excerpt,
+    keywords: seo.keywords?.length ? seo.keywords : undefined,
+    robots: seo.robots || undefined,
+    alternates: { canonical: seo.canonical || path },
     openGraph: {
       type: "article",
-      title: a.title,
-      description: a.excerpt,
-      url: absoluteUrl(`/article/${a.id}`),
+      title: seo.og?.title || seo.title || a.title,
+      description: seo.og?.description || seo.description || a.excerpt,
+      url: absoluteUrl(path),
       publishedTime: a.published_at ?? undefined,
       authors: a.author_name ? [a.author_name] : undefined,
-      images: a.image ? [{ url: absoluteUrl(imageUrl(a.image)), alt: articleImageAlt(a) }] : undefined,
+      images: a.image ? [{ url: seo.og?.image || absoluteUrl(imageUrl(a.image)), alt: articleImageAlt(a) }] : undefined,
       locale: "ar_SA",
       siteName: "شُرفة",
     },
-    twitter: { card: "summary_large_image", title: a.title, description: a.excerpt, images: a.image ? [{ url: absoluteUrl(imageUrl(a.image)), alt: articleImageAlt(a) }] : undefined },
+    twitter: { card: "summary_large_image", title: seo.twitter?.title || seo.title || a.title, description: seo.twitter?.description || seo.description || a.excerpt, images: a.image ? [{ url: seo.twitter?.image || absoluteUrl(imageUrl(a.image)), alt: articleImageAlt(a) }] : undefined },
   };
 }
 
 export default async function ArticlePage({ params }: Props) {
-  const id = Number((await params).id);
-  const a = await getPublishedArticle(id);
+  const a = await getPublishedArticle((await params).id);
   if (!a) notFound();
   const h = await headers();
   if (
@@ -54,7 +59,7 @@ export default async function ArticlePage({ params }: Props) {
     h.get("purpose") !== "prefetch" &&
     !/bot|crawl|spider|slurp|facebookexternalhit|whatsapp|telegram|preview/i.test(h.get("user-agent") ?? "")
   ) {
-    await incrementViews(id);
+    await incrementViews(a.id);
   }
 
   const tags = await getArticleTags(a.id);
@@ -66,7 +71,7 @@ export default async function ArticlePage({ params }: Props) {
   const words = a.body.split(/\s+/).filter(Boolean).length;
   const minutes = Math.max(1, Math.round(words / 200));
   const updated = a.published_at && new Date(a.updated_at).getTime() - new Date(a.published_at).getTime() > 3600_000;
-  const canonical = absoluteUrl(`/article/${a.id}`);
+  const canonical = absoluteUrl(articlePath(a));
   const authorUrl = a.author_id ? absoluteUrl(`/author/${a.author_id}`) : undefined;
   const articleSchema = {
     "@context": "https://schema.org",

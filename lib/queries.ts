@@ -24,6 +24,13 @@ export type ArticleRow = {
   published_at: string | null;
   created_at: string;
   updated_at: string;
+  slug: string | null;
+  seo: {
+    title?: string; description?: string; keywords?: string[]; canonical?: string; robots?: string;
+    image_alt?: string; image_caption?: string;
+    og?: { title?: string; description?: string; image?: string };
+    twitter?: { title?: string; description?: string; image?: string };
+  } | null;
 };
 
 const BASE = `SELECT a.*, c.name AS category_name, c.slug AS category_slug, u.name AS author_name
@@ -75,8 +82,10 @@ export async function listArticles(f: Filters = {}) {
 
 export const getArticle = (id: number) => one<ArticleRow>(`${BASE} WHERE a.id = $1`, [id]);
 
-export const getPublishedArticle = (id: number) =>
-  one<ArticleRow>(`${BASE} WHERE a.id = $1 AND a.status = 'published' AND a.published_at <= now()`, [id]);
+export const getPublishedArticle = (id: number | string) =>
+  typeof id === "number" || /^\d+$/.test(id)
+    ? one<ArticleRow>(`${BASE} WHERE a.id = $1 AND a.status = 'published' AND a.published_at <= now()`, [Number(id)])
+    : one<ArticleRow>(`${BASE} WHERE a.slug = $1 AND a.status = 'published' AND a.published_at <= now()`, [id]);
 
 export const getArticleTags = (articleId: number) =>
   query<Tag>("SELECT t.id, t.name FROM tags t JOIN article_tags at ON at.tag_id = t.id WHERE at.article_id = $1 ORDER BY t.name", [
