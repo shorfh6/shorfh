@@ -35,7 +35,7 @@ function authorized(raw: string, headers: Headers): boolean {
   const digest = createHmac("sha256", signingKey()).update(stamp + ".").update(raw).digest("hex");
   const expected = Buffer.from("sha256=" + digest);
   const ok = signature.length === expected.length && timingSafeEqual(signature, expected);
-  if (!ok) lastReason = `bad_signature siglen=${sig.length} token=${!!process.env.NEWSRSS_TOKEN} exp=${("sha256=" + digest).slice(0, 20)} got=${sig.slice(0, 20)}`;
+  if (!ok) lastReason = `bad_signature siglen=${sig.length} toklen=${(process.env.NEWSRSS_TOKEN || "").length} tokhash=${mac("x", process.env.NEWSRSS_TOKEN || "").slice(0, 12)} exp=${("sha256=" + digest).slice(0, 20)} got=${sig.slice(0, 20)}`;
   return ok;
 }
 
