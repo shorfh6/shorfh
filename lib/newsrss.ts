@@ -17,6 +17,11 @@ const CATEGORY_MAP: Record<string, string> = {
 
 const DEFAULT_CATEGORY = "local";
 
+// Breaking-news source labels get featured=true so they surface first once approved.
+const BREAKING = new Set([
+  "latest", "آخر الأخبار", "الأخيره", "الاخيرة", "آخر الأخبار · العربية", "عاجل",
+]);
+
 export type NewsItem = {
   id: string;           // NewsRSS news id — primary dedup key
   title: string;
@@ -60,12 +65,16 @@ export async function ingestNews(item: NewsItem): Promise<IngestResult> {
 
   const published = item.published_at && !Number.isNaN(Date.parse(item.published_at))
     ? new Date(item.published_at).toISOString() : new Date().toISOString();
+  const datePart = ` — ${published.slice(0, 16).replace("T", " ")} UTC`;
   const srcLine = item.source_url
-    ? `\n\nالمصدر: ${item.source_name || "NewsRSS"} — ${item.source_url}`
+    ? `\n\nالمصدر: ${item.source_name || "NewsRSS"} — ${item.source_url}${datePart}`
     : "";
+  const featured = BREAKING.has((item.source_category || "").trim());
 
+  // published_at is nulled by the raad_gate trigger for non-published rows;
+  // the source date lives in the attribution line and ingest_events.detail.
   const row = await one<{ id: number }>(
-    `INSERT INTO articles (title, excerpt, body, image, category_id, status, source_url, external_id, published_at)
+    `INSERT INTO articles (title, excerpt, body, image, category_id, status, featured, source_url, external_id)
      VALUES ($1, $2, $3, $4, $5, 'draft', $6, $7, $8)
      RETURNING id`,
     [
@@ -74,17 +83,17 @@ export async function ingestNews(item: NewsItem): Promise<IngestResult> {
       item.body.trim() + srcLine,
       item.image || "",
       cat.id,
+      featured,
       item.source_url || null,
       item.id,
-      published,
     ],
   );
 
   await exec(
     `INSERT INTO ingest_events (source, external_id, article_id, result, detail)
-     VALUES ('newsrss', $1, $2, 'saved', '')
+     VALUES ('newsrss', $1, $2, 'saved', $3)
      ON CONFLICT (source, external_id) DO NOTHING`,
-    [item.id, row!.id],
+    [item.id, row!.id, published],
   );
   return { ok: true, article_id: row!.id, duplicate: false };
 }
