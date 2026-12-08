@@ -41,6 +41,6 @@ export const config = {
     "/category/:slug",
     "/author/:id",
     "/tag/:id",
-    { source: "/((?!api|admin|search|uploads|_next|publication-stats\\.json)[^/]+)", locale: false },
+    { source: "/((?!api|admin|search|uploads|_next|publication-stats\\.json)[^/.]+)", locale: false },
   ],
 };
