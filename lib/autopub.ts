@@ -129,6 +129,20 @@ export async function autopublishTick(limit = PER_TICK) {
 }
 
 const g = globalThis as any;
+
+/* Guarded kick: at most one tick at a time, min 60s between ticks.
+   Called from the NewsRSS webhook so delivery traffic keeps publishing alive
+   even if the in-process interval is lost to a restart or a stalled event loop. */
+export function kickAutopub() {
+  const nowMs = Date.now();
+  if (g.__autopub_running || (g.__autopub_last && nowMs - g.__autopub_last < 60_000)) return;
+  g.__autopub_running = true;
+  g.__autopub_last = nowMs;
+  autopublishTick()
+    .catch((e) => console.error("[autopub] kick tick", e))
+    .finally(() => { g.__autopub_running = false; });
+}
+
 export function startAutopub() {
   if (g.__autopub_started) return;
   g.__autopub_started = true;

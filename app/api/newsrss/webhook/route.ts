@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { ingestNews } from "@/lib/newsrss";
 import { exec } from "@/lib/db";
+import { kickAutopub } from "@/lib/autopub";
 
 export const dynamic = "force-dynamic";
 
@@ -113,6 +114,7 @@ export async function POST(request: Request) {
       }
       saved_ids.push(String(a.id));
     }
+    if (saved_ids.length) kickAutopub();
     return Response.json({ saved_ids, failed_ids });
   } catch (e) {
     console.error("[newsrss] batch error", (e as Error)?.message);
